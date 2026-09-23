@@ -6,6 +6,8 @@
 #include "deps/char8_t-remediation/char8_t-remediation.h"
 #include "disk_control.h"
 #include "dos/drives.h"
+#include "cross.h"
+#include <stdexcept>
 #include "dosbox.h"
 #include "emu_thread.h"
 #include "fake_timing.h"
@@ -173,7 +175,21 @@ static void mount_overlay_filesystem(const char drive, std::filesystem::path pat
 
     retro::logDebug("Creating save directory {}.", path_str);
     try {
-        std::filesystem::create_directories(path);
+        if (host_is_vfs_path(path_str.c_str())) {
+            // std::filesystem cannot see a frontend-only path - it would create a local directory
+            // named after the scheme - so make each level through the VFS instead.
+            const auto after_scheme = path_str.find("://") + 3;
+            for (auto sep = path_str.find('/', after_scheme); sep != std::string::npos;
+                 sep = path_str.find('/', sep + 1)) {
+                host_mkdir(path_str.substr(0, sep).c_str());
+            }
+            struct stat st;
+            if (host_stat(path_str.c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) {
+                throw std::runtime_error("cannot create it through the frontend VFS");
+            }
+        } else {
+            std::filesystem::create_directories(path);
+        }
     }
     catch (const std::exception& e) {
         retro::showOsdError(
@@ -946,17 +962,31 @@ auto retro_api_version() -> unsigned
     return RETRO_API_VERSION;
 }
 
+/* cross.cpp: the frontend VFS that host paths with a scheme go through */
+extern struct retro_vfs_interface* host_vfs;
+extern unsigned host_vfs_version;
+
 void retro_set_environment(const retro_environment_t cb)
 {
     /* Take the frontend's VFS when it offers one: CD images are opened through
-       it (see BinaryFile), so content only the frontend can open - Android SAF
-       content:// URIs - becomes loadable. */
+       it (see BinaryFile), and from version 3 on - which adds stat, mkdir and
+       directory listing - so are the files and directories of mounted drives
+       (see host_is_vfs_path in cross.cpp), so content only the frontend can
+       open, like Android SAF paths, becomes loadable. */
     {
         retro_vfs_interface_info vfs_iface_info;
-        vfs_iface_info.required_interface_version = 1;
+        vfs_iface_info.required_interface_version = 3;
         vfs_iface_info.iface = nullptr;
-        if (cb(RETRO_ENVIRONMENT_GET_VFS_INTERFACE, &vfs_iface_info)) {
+        if (cb(RETRO_ENVIRONMENT_GET_VFS_INTERFACE, &vfs_iface_info) && vfs_iface_info.iface) {
+            host_vfs = vfs_iface_info.iface;
+            host_vfs_version = vfs_iface_info.required_interface_version;
             filestream_vfs_init(&vfs_iface_info);
+        } else {
+            vfs_iface_info.required_interface_version = 1;
+            vfs_iface_info.iface = nullptr;
+            if (cb(RETRO_ENVIRONMENT_GET_VFS_INTERFACE, &vfs_iface_info)) {
+                filestream_vfs_init(&vfs_iface_info);
+            }
         }
     }
 

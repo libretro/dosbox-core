@@ -4,6 +4,7 @@
 #include "control.h"
 #include "dos/cdrom.h"
 #include "dos/drives.h"
+#include "cross.h"
 #include "dos_inc.h"
 #include "dosbox.h"
 #include "libretro_dosbox.h"
@@ -132,14 +133,14 @@ static auto mount_floppy_image(const char drive_letter, const std::filesystem::p
 {
     constexpr Bit8u media_id = 0xF0;
 
-    try {
-        if (std::filesystem::file_size(path) > 2880 * 1024) {
-            retro::logError("Mounting HDD images is currently not supported.");
-            return false;
-        }
+    // host_stat and not std::filesystem, which cannot see a path only the frontend VFS can open
+    struct stat st;
+    if (host_stat(path.string().c_str(), &st) != 0) {
+        retro::logError("Failed to detect image file size: {}.", path);
+        return false;
     }
-    catch (const std::exception& e) {
-        retro::logError("Failed to detect image file size: {}.", e.what());
+    if (st.st_size > 2880 * 1024) {
+        retro::logError("Mounting HDD images is currently not supported.");
         return false;
     }
 

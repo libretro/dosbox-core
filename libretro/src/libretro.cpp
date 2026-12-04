@@ -888,6 +888,7 @@ static void check_variables()
 
 static void start_dosbox(const std::string cmd_line)
 {
+    markEmuThread();
     const char* const argv[2] = {"dosbox", cmd_line.c_str()};
     CommandLine com_line(cmd_line.empty() ? 1 : 2, argv);
     Config myconf(&com_line);

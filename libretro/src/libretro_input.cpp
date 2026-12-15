@@ -363,20 +363,39 @@ public:
 
     void release() const
     {
+        // The opposite direction may still be held: pressed before this one
+        // was let go of, its press already went by, and centring the axis
+        // would leave it dead until pressed again (issue #39)
+        const bool opposite_held = !retro_vkbd && (joypad_bits[retro_port_] & (1 << opposite()));
         if (dosbox_axis_ == 0) {
             if (retro_id_ == RETRO_DEVICE_ID_JOYPAD_LEFT) {
-                JOYSTICK_Move_X(dosbox_port_, -0);
+                JOYSTICK_Move_X(dosbox_port_, opposite_held ? 1.0f : 0.0f);
             }
             if (retro_id_ == RETRO_DEVICE_ID_JOYPAD_RIGHT) {
-                JOYSTICK_Move_X(dosbox_port_, 0);
+                JOYSTICK_Move_X(dosbox_port_, opposite_held ? -1.0f : 0.0f);
             }
         } else {
             if (retro_id_ == RETRO_DEVICE_ID_JOYPAD_UP) {
-                JOYSTICK_Move_Y(dosbox_port_, -0);
+                JOYSTICK_Move_Y(dosbox_port_, opposite_held ? 1.0f : 0.0f);
             }
             if (retro_id_ == RETRO_DEVICE_ID_JOYPAD_DOWN) {
-                JOYSTICK_Move_Y(dosbox_port_, 0);
+                JOYSTICK_Move_Y(dosbox_port_, opposite_held ? -1.0f : 0.0f);
             }
+        }
+    }
+
+private:
+    [[nodiscard]] unsigned opposite() const
+    {
+        switch (retro_id_) {
+        case RETRO_DEVICE_ID_JOYPAD_LEFT:
+            return RETRO_DEVICE_ID_JOYPAD_RIGHT;
+        case RETRO_DEVICE_ID_JOYPAD_RIGHT:
+            return RETRO_DEVICE_ID_JOYPAD_LEFT;
+        case RETRO_DEVICE_ID_JOYPAD_UP:
+            return RETRO_DEVICE_ID_JOYPAD_DOWN;
+        default:
+            return RETRO_DEVICE_ID_JOYPAD_UP;
         }
     }
 

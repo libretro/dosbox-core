@@ -814,6 +814,8 @@ static void check_variables()
             false, "render", "aspect", core_options[CORE_OPT_ASPECT_CORRECTION].toString());
         update_dosbox_variable(false, "render", "scaler", core_options[CORE_OPT_SCALER].toString());
         update_dosbox_variable(
+            false, "render", "linedoubling", core_options[CORE_OPT_LINE_DOUBLING].toString());
+        update_dosbox_variable(
             false, "joystick", "timed", core_options[CORE_OPT_JOYSTICK_TIMED].toString());
 
         check_cpu_cycle_variables();

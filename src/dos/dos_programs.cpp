@@ -1412,8 +1412,8 @@ public:
 					WriteOut(MSG_Get("PROGRAM_IMGMOUNT_INVALID_IMAGE"));
 					return;
 				}
-				fseek(diskfile, 0L, SEEK_END);
-				Bit32u fcsize = (Bit32u)(ftell(diskfile) / 512L);
+				disk_fseek64(diskfile, 0, SEEK_END);
+				Bit32u fcsize = (Bit32u)(disk_ftell64(diskfile) / 512);
 				Bit8u buf[512];
 				fseek(diskfile, 0L, SEEK_SET);
 				if (fread(buf,sizeof(Bit8u),512,diskfile)<512) {
@@ -1426,12 +1426,42 @@ public:
 					WriteOut(MSG_Get("PROGRAM_IMGMOUNT_INVALID_GEOMETRY"));
 					return;
 				}
-				Bitu sectors=(Bitu)(fcsize/(16*63));
-				if (sectors*16*63!=fcsize) {
+				/* The geometry the disk was partitioned with, from the first
+				 * partition in the MBR: the heads and sectors per track for
+				 * which its start and end CHS give its start and end LBA. A
+				 * disk made with 255 heads (the most a FAT16 disk can use,
+				 * 8 GB, or a FAT32 one) is found that way; 16 heads and 63
+				 * sectors, as before, when the MBR gives none that fits. */
+				Bitu heads = 16, spt = 63;
+				for (int p = 0; p < 4; p++) {
+					const Bit8u *e = buf + 0x1be + p * 16;
+					if (e[4] == 0) continue;
+					const Bit32u lba0 = e[8] | (e[9] << 8) | (e[10] << 16) | ((Bit32u)e[11] << 24);
+					const Bit32u len = e[12] | (e[13] << 8) | (e[14] << 16) | ((Bit32u)e[15] << 24);
+					const Bit32u lba1 = lba0 + len - 1;
+					const Bitu c0 = ((e[2] & 0xc0) << 2) | e[3], h0 = e[1], s0 = e[2] & 0x3f;
+					const Bitu c1 = ((e[6] & 0xc0) << 2) | e[7], h1 = e[5], s1 = e[6] & 0x3f;
+					bool found = false;
+					for (Bitu s = 63; s >= 1 && !found && len; s--) {
+						for (Bitu h = 255; h >= 1; h--) {
+							/* a CHS past cylinder 1023 is clamped there: it says nothing */
+							if (c0 < 1023 && (c0 * h + h0) * s + s0 - 1 != lba0) continue;
+							if (c1 < 1023 && (c1 * h + h1) * s + s1 - 1 != lba1) continue;
+							if (c0 >= 1023 && c1 >= 1023) continue;
+							if (h0 >= h || h1 >= h || s0 > s || s1 > s || s0 == 0 || s1 == 0) continue;
+							if (fcsize % (h * s) != 0 || fcsize / (h * s) > 65535) continue;
+							heads = h; spt = s; found = true;
+							break;
+						}
+					}
+					break;
+				}
+				Bitu sectors=(Bitu)(fcsize/(heads*spt));
+				if (sectors*heads*spt!=fcsize || sectors > 65535) {
 					WriteOut(MSG_Get("PROGRAM_IMGMOUNT_INVALID_GEOMETRY"));
 					return;
 				}
-				sizes[0]=512;	sizes[1]=63;	sizes[2]=16;	sizes[3]=sectors;
+				sizes[0]=512;	sizes[1]=(Bit16u)spt;	sizes[2]=(Bit16u)heads;	sizes[3]=(Bit16u)sectors;
 
 				LOG_MSG("autosized image file: %d:%d:%d:%d",sizes[0],sizes[1],sizes[2],sizes[3]);
 			}
@@ -1559,8 +1589,8 @@ public:
 				WriteOut(MSG_Get("PROGRAM_IMGMOUNT_INVALID_IMAGE"));
 				return;
 			}
-			fseek(newDisk,0L, SEEK_END);
-			Bit32u imagesize = (ftell(newDisk) / 1024);
+			disk_fseek64(newDisk, 0, SEEK_END);
+			Bit32u imagesize = (Bit32u)(disk_ftell64(newDisk) / 1024);
 			const bool hdd = (imagesize > 2880);
 			//Seems to make sense to require a valid geometry..
 			if (hdd && sizes[0] == 0 && sizes[1] == 0 && sizes[2] == 0 && sizes[3] == 0) {

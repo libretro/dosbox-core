@@ -940,6 +940,19 @@ CoreOptions core_options {
             true
         },
         CoreOptionDefinition {
+            CORE_OPT_LINE_DOUBLING,
+            "200-line modes doubled",
+            "CGA, Tandy and PCjr draw each line of their 640x200 graphics and 80-column text "
+                "twice, so the core outputs 640x400. Disable to output the 640x200 lines as "
+                "they are, for shaders that draw the scanlines of a 200-line monitor. The "
+                "aspect ratio stays the same.",
+            {
+                true,
+                false,
+            },
+            true
+        },
+        CoreOptionDefinition {
             CORE_OPT_SCALER,
             "DOSBox scaler",
             "Built-in, CPU-based DOSBox scalers. These are provided here only as a last resort. "

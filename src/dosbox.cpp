@@ -495,6 +495,11 @@ void DOSBOX_Init(void) {
 	Pbool = secprop->Add_bool("aspect",Property::Changeable::Always,false);
 	Pbool->Set_help("Do aspect correction, if your output method doesn't support scaling this can slow things down!");
 
+	Pbool = secprop->Add_bool("linedoubling",Property::Changeable::Always,true);
+	Pbool->Set_help("Draw each line twice in the 200-line modes of CGA, Tandy and PCjr that are not also\n"
+	                "doubled in width (640x200 graphics, 80-column text), as their monitors show them.\n"
+	                "Off gives the 640x200 picture, the aspect ratio unchanged.");
+
 	Pmulti = secprop->Add_multi("scaler",Property::Changeable::Always," ");
 	Pmulti->SetValue("normal2x");
 	Pmulti->Set_help("Scaler used to enlarge/enhance low resolution modes. If 'forced' is appended,\n"

@@ -16,6 +16,10 @@ extern Bitu width;
 extern Bitu height;
 extern Bitu pitch;
 extern float aspect_ratio;
+extern Bitu src_height; // the picture DOSBox draws, without bars
+extern bool fixed_4_3;
+extern bool layout_requested;
+extern bool layout_changed;
 extern unsigned pixel_format;
 #ifdef WITH_PINHACK
 extern bool request_VGA_SetupDrawing;

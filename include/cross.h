@@ -74,6 +74,10 @@ public:
 	static void ResolveHomedir(std::string & temp_line);
 	static void CreateDir(std::string const& temp);
 	static bool IsPathAbsolute(std::string const& in);
+	/* An existing file or directory whose path differs from in only in the
+	 * case of its letters (on hosts where that matters): true and in set to
+	 * it, else false and in unchanged */
+	static bool ResolveCase(std::string& in);
 };
 
 

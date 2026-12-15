@@ -36,6 +36,11 @@
 #include <pwd.h>
 #endif
 
+#if !defined(WIN32) && !defined(OS2)
+#include <dirent.h>
+#include <strings.h>
+#endif
+
 #ifdef __LIBRETRO__
 #include "deps/char8_t-remediation/char8_t-remediation.h"
 #include "libretro_dosbox.h"
@@ -123,6 +128,50 @@ void Cross::ResolveHomedir(std::string & temp_line) {
 		if(pass) temp_line.replace(0,namelen,pass->pw_dir); //namelen -1 +1(for the ~)
 #endif // USERNAME lookup code
 	}
+}
+
+bool Cross::ResolveCase(std::string& in) {
+#if defined(WIN32) || defined(OS2)
+	struct stat test;
+	return stat(in.c_str(), &test) == 0;
+#else
+	struct stat test;
+	if (stat(in.c_str(), &test) == 0) return true;
+	if (in.empty()) return false;
+
+	/* Each component as it is, or else the entry of its directory that
+	 * matches it ignoring case */
+	std::string resolved = in[0] == '/' ? "/" : "";
+	std::string::size_type pos = in[0] == '/' ? 1 : 0;
+	while (pos <= in.size()) {
+		std::string::size_type end = in.find('/', pos);
+		if (end == std::string::npos) end = in.size();
+		const std::string part = in.substr(pos, end - pos);
+		pos = end + 1;
+		if (part.empty()) continue;
+
+		std::string next = resolved + part;
+		if (stat(next.c_str(), &test) != 0) {
+			DIR* dir = opendir(resolved.empty() ? "." : resolved.c_str());
+			if (!dir) return false;
+			bool found = false;
+			while (struct dirent* entry = readdir(dir)) {
+				if (!strcasecmp(entry->d_name, part.c_str())) {
+					next = resolved + entry->d_name;
+					found = true;
+					break;
+				}
+			}
+			closedir(dir);
+			if (!found) return false;
+		}
+		resolved = next;
+		if (pos <= in.size()) resolved += '/';
+	}
+	if (stat(resolved.c_str(), &test) != 0) return false;
+	in = resolved;
+	return true;
+#endif
 }
 
 void Cross::CreateDir(std::string const& in) {

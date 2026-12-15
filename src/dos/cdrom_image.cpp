@@ -29,6 +29,7 @@
 #include <sys/stat.h>
 #include <streams/file_stream.h>
 #include "cdrom.h"
+#include "cross.h"
 #include "drives.h"
 #include "support.h"
 #include "setup.h"
@@ -697,6 +698,18 @@ bool CDROM_Interface_Image::GetRealFileName(string &filename, string &pathname)
 
 	tmpstr = pathname + "/" + copy;
 	if (stat(tmpstr.c_str(), &test) == 0) {
+		filename = tmpstr;
+		return true;
+	}
+
+	/* A cue sheet made on a system that ignores case can name its files
+	 * in another case than they have (realnc/dosbox-core#60) */
+	if (Cross::ResolveCase(tmpstr)) {
+		filename = tmpstr;
+		return true;
+	}
+	tmpstr = copy;
+	if (Cross::ResolveCase(tmpstr)) {
 		filename = tmpstr;
 		return true;
 	}

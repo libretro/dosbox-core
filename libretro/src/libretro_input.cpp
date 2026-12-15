@@ -361,21 +361,27 @@ public:
         }
     }
 
+    // The axis goes back to the center, or to the opposite direction when that
+    // is still held: pressed before this one was let go, it would otherwise not
+    // register until pressed again (realnc/dosbox-core#39)
     void release() const
     {
+        const auto held = [this](const unsigned id) {
+            return !retro_vkbd && (joypad_bits[retro_port_] & (1 << id));
+        };
         if (dosbox_axis_ == 0) {
             if (retro_id_ == RETRO_DEVICE_ID_JOYPAD_LEFT) {
-                JOYSTICK_Move_X(dosbox_port_, -0);
+                JOYSTICK_Move_X(dosbox_port_, held(RETRO_DEVICE_ID_JOYPAD_RIGHT) ? 1.0f : 0.0f);
             }
             if (retro_id_ == RETRO_DEVICE_ID_JOYPAD_RIGHT) {
-                JOYSTICK_Move_X(dosbox_port_, 0);
+                JOYSTICK_Move_X(dosbox_port_, held(RETRO_DEVICE_ID_JOYPAD_LEFT) ? -1.0f : 0.0f);
             }
         } else {
             if (retro_id_ == RETRO_DEVICE_ID_JOYPAD_UP) {
-                JOYSTICK_Move_Y(dosbox_port_, -0);
+                JOYSTICK_Move_Y(dosbox_port_, held(RETRO_DEVICE_ID_JOYPAD_DOWN) ? 1.0f : 0.0f);
             }
             if (retro_id_ == RETRO_DEVICE_ID_JOYPAD_DOWN) {
-                JOYSTICK_Move_Y(dosbox_port_, 0);
+                JOYSTICK_Move_Y(dosbox_port_, held(RETRO_DEVICE_ID_JOYPAD_UP) ? -1.0f : 0.0f);
             }
         }
     }

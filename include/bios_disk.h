@@ -30,6 +30,26 @@
 #include "bios.h"
 #endif
 
+/* Offsets into a disk image: 64-bit, as a hard disk image can be larger than
+ * the 2 GB a long reaches on Windows and on 32-bit hosts, and its byte offset
+ * larger than 4 GB (vogons.org/viewtopic.php?t=34642, realnc/dosbox-core#11) */
+#include <stdio.h>
+#include <sys/types.h>
+static inline int disk_fseek64(FILE *f, Bit64s off, int whence) {
+#ifdef _WIN32
+	return _fseeki64(f, off, whence);
+#else
+	return fseeko(f, (off_t)off, whence);
+#endif
+}
+static inline Bit64s disk_ftell64(FILE *f) {
+#ifdef _WIN32
+	return _ftelli64(f);
+#else
+	return (Bit64s)ftello(f);
+#endif
+}
+
 /* The Section handling Bios Disk Access */
 #define BIOS_MAX_DISK 10
 
@@ -66,7 +86,7 @@ public:
 	Bit32u sector_size;
 	Bit32u heads,cylinders,sectors;
 private:
-	Bit32u current_fpos;
+	Bit64u current_fpos;
 	enum { NONE,READ,WRITE } last_action;
 };
 

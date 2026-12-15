@@ -1412,8 +1412,8 @@ public:
 					WriteOut(MSG_Get("PROGRAM_IMGMOUNT_INVALID_IMAGE"));
 					return;
 				}
-				fseek(diskfile, 0L, SEEK_END);
-				Bit32u fcsize = (Bit32u)(ftell(diskfile) / 512L);
+				disk_fseek64(diskfile, 0, SEEK_END);
+				Bit32u fcsize = (Bit32u)(disk_ftell64(diskfile) / 512);
 				Bit8u buf[512];
 				fseek(diskfile, 0L, SEEK_SET);
 				if (fread(buf,sizeof(Bit8u),512,diskfile)<512) {
@@ -1426,12 +1426,27 @@ public:
 					WriteOut(MSG_Get("PROGRAM_IMGMOUNT_INVALID_GEOMETRY"));
 					return;
 				}
-				Bitu sectors=(Bitu)(fcsize/(16*63));
-				if (sectors*16*63!=fcsize) {
+				/* The geometry the disk was partitioned with: the end head
+				 * and sector of the first partition in the MBR. A disk made
+				 * with 255 heads (the most a FAT16 disk can use, 8 GB, or a
+				 * FAT32 one) is found that way; 16 heads and 63 sectors, as
+				 * before, when the MBR does not give one that fits. */
+				Bitu heads = 16, spt = 63;
+				for (int p = 0; p < 4; p++) {
+					const Bit8u *e = buf + 0x1be + p * 16;
+					if (e[4] == 0) continue;
+					const Bitu h = (Bitu)e[5] + 1, s = e[6] & 0x3f;
+					if (s && fcsize % (h * s) == 0 && fcsize / (h * s) <= 65535) {
+						heads = h; spt = s;
+					}
+					break;
+				}
+				Bitu sectors=(Bitu)(fcsize/(heads*spt));
+				if (sectors*heads*spt!=fcsize || sectors > 65535) {
 					WriteOut(MSG_Get("PROGRAM_IMGMOUNT_INVALID_GEOMETRY"));
 					return;
 				}
-				sizes[0]=512;	sizes[1]=63;	sizes[2]=16;	sizes[3]=sectors;
+				sizes[0]=512;	sizes[1]=(Bit16u)spt;	sizes[2]=(Bit16u)heads;	sizes[3]=(Bit16u)sectors;
 
 				LOG_MSG("autosized image file: %d:%d:%d:%d",sizes[0],sizes[1],sizes[2],sizes[3]);
 			}
@@ -1559,8 +1574,8 @@ public:
 				WriteOut(MSG_Get("PROGRAM_IMGMOUNT_INVALID_IMAGE"));
 				return;
 			}
-			fseek(newDisk,0L, SEEK_END);
-			Bit32u imagesize = (ftell(newDisk) / 1024);
+			disk_fseek64(newDisk, 0, SEEK_END);
+			Bit32u imagesize = (Bit32u)(disk_ftell64(newDisk) / 1024);
 			const bool hdd = (imagesize > 2880);
 			//Seems to make sense to require a valid geometry..
 			if (hdd && sizes[0] == 0 && sizes[1] == 0 && sizes[2] == 0 && sizes[3] == 0) {

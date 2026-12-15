@@ -707,8 +707,8 @@ fatDrive::fatDrive(const char *sysFilename, Bit32u bytesector, Bit32u cylsector,
 
 	diskfile = fopen_wrap(sysFilename, "rb+");
 	if(!diskfile) {created_successfully = false;return;}
-	fseek(diskfile, 0L, SEEK_END);
-	filesize = (Bit32u)ftell(diskfile) / 1024L;
+	disk_fseek64(diskfile, 0, SEEK_END);
+	filesize = (Bit32u)(disk_ftell64(diskfile) / 1024);
 	is_hdd = (filesize > 2880);
 
 	/* Load disk image */

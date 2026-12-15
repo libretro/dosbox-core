@@ -940,6 +940,19 @@ CoreOptions core_options {
             true
         },
         CoreOptionDefinition {
+            CORE_OPT_FIXED_4_3,
+            "Fixed 4:3 frame",
+            "Always give the frontend a 4:3 picture: a video mode of another aspect ratio is "
+                "shown at its own inside it, with black bars above and below (or left and "
+                "right). The frontend then never has to adjust to a mode change, which can "
+                "interrupt the sound on slower devices.",
+            {
+                false,
+                true,
+            },
+            false
+        },
+        CoreOptionDefinition {
             CORE_OPT_SCALER,
             "DOSBox scaler",
             "Built-in, CPU-based DOSBox scalers. These are provided here only as a last resort. "

@@ -307,8 +307,16 @@ static void update_gfx_mode(const bool change_fps)
 {
     retro_system_av_info new_av_info;
     bool cb_error = false;
+    static float reported_aspect_ratio = 0;
 
     retro_get_system_av_info(&new_av_info);
+
+    // A fixed 4:3 frame: the frontend shows each frame it gets at the same
+    // aspect ratio, whatever its size, and needs telling nothing
+    if (!change_fps && gfx::fixed_4_3 && gfx::aspect_ratio == reported_aspect_ratio) {
+        update_mouse_speed_fix(gfx::src_height ? gfx::src_height : gfx::height);
+        return;
+    }
 
     if (change_fps) {
         cb_error = !environ_cb(RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO, &new_av_info);
@@ -323,12 +331,13 @@ static void update_gfx_mode(const bool change_fps)
     }
 
     if (!cb_error) {
+        reported_aspect_ratio = gfx::aspect_ratio;
         retro::logInfo(
             "Resolution changed to {}x{} @ {:.9}Hz AR: {:.5}.", gfx::width, gfx::height,
             run_synced ? render.src.fps : internal_sync_fps, gfx::aspect_ratio);
     }
 
-    update_mouse_speed_fix(new_av_info.geometry.base_height);
+    update_mouse_speed_fix(gfx::src_height ? gfx::src_height : gfx::height);
 }
 
 static RETRO_CALLCONV auto update_core_option_visibility() -> bool
@@ -813,6 +822,12 @@ static void check_variables()
         update_dosbox_variable(
             false, "render", "aspect", core_options[CORE_OPT_ASPECT_CORRECTION].toString());
         update_dosbox_variable(false, "render", "scaler", core_options[CORE_OPT_SCALER].toString());
+        if (const bool fixed_4_3 = core_options[CORE_OPT_FIXED_4_3].toBool();
+            fixed_4_3 != gfx::fixed_4_3)
+        {
+            gfx::fixed_4_3 = fixed_4_3;
+            gfx::layout_requested = true;
+        }
         update_dosbox_variable(
             false, "joystick", "timed", core_options[CORE_OPT_JOYSTICK_TIMED].toString());
 
@@ -1287,6 +1302,10 @@ void retro_run()
     while (switchThread() == ThreadSwitchReason::VideoModeChange) {
         update_gfx_mode(run_synced && render.src.fps != current_gfx_fps);
         current_gfx_fps = render.src.fps;
+    }
+    if (gfx::layout_changed) {
+        gfx::layout_changed = false;
+        update_gfx_mode(false);
     }
 
     /* Virtual keyboard */

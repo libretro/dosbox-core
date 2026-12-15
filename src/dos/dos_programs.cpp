@@ -1426,18 +1426,33 @@ public:
 					WriteOut(MSG_Get("PROGRAM_IMGMOUNT_INVALID_GEOMETRY"));
 					return;
 				}
-				/* The geometry the disk was partitioned with: the end head
-				 * and sector of the first partition in the MBR. A disk made
-				 * with 255 heads (the most a FAT16 disk can use, 8 GB, or a
-				 * FAT32 one) is found that way; 16 heads and 63 sectors, as
-				 * before, when the MBR does not give one that fits. */
+				/* The geometry the disk was partitioned with, from the first
+				 * partition in the MBR: the heads and sectors per track for
+				 * which its start and end CHS give its start and end LBA. A
+				 * disk made with 255 heads (the most a FAT16 disk can use,
+				 * 8 GB, or a FAT32 one) is found that way; 16 heads and 63
+				 * sectors, as before, when the MBR gives none that fits. */
 				Bitu heads = 16, spt = 63;
 				for (int p = 0; p < 4; p++) {
 					const Bit8u *e = buf + 0x1be + p * 16;
 					if (e[4] == 0) continue;
-					const Bitu h = (Bitu)e[5] + 1, s = e[6] & 0x3f;
-					if (s && fcsize % (h * s) == 0 && fcsize / (h * s) <= 65535) {
-						heads = h; spt = s;
+					const Bit32u lba0 = e[8] | (e[9] << 8) | (e[10] << 16) | ((Bit32u)e[11] << 24);
+					const Bit32u len = e[12] | (e[13] << 8) | (e[14] << 16) | ((Bit32u)e[15] << 24);
+					const Bit32u lba1 = lba0 + len - 1;
+					const Bitu c0 = ((e[2] & 0xc0) << 2) | e[3], h0 = e[1], s0 = e[2] & 0x3f;
+					const Bitu c1 = ((e[6] & 0xc0) << 2) | e[7], h1 = e[5], s1 = e[6] & 0x3f;
+					bool found = false;
+					for (Bitu s = 63; s >= 1 && !found && len; s--) {
+						for (Bitu h = 255; h >= 1; h--) {
+							/* a CHS past cylinder 1023 is clamped there: it says nothing */
+							if (c0 < 1023 && (c0 * h + h0) * s + s0 - 1 != lba0) continue;
+							if (c1 < 1023 && (c1 * h + h1) * s + s1 - 1 != lba1) continue;
+							if (c0 >= 1023 && c1 >= 1023) continue;
+							if (h0 >= h || h1 >= h || s0 > s || s1 > s || s0 == 0 || s1 == 0) continue;
+							if (fcsize % (h * s) != 0 || fcsize / (h * s) > 65535) continue;
+							heads = h; spt = s; found = true;
+							break;
+						}
 					}
 					break;
 				}

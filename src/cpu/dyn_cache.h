@@ -73,6 +73,13 @@ static struct {
 
 // cache memory pointers, to be malloc'd later
 static Bit8u * cache_code_start_ptr=NULL;
+
+#ifdef __SWITCH2__
+#include "dyn_cache_switch2.h"
+#else
+// code is written where it runs
+#define CACHE_RW(pos) ((Bit8u *)(pos))
+#endif
 static Bit8u * cache_code=NULL;
 static Bit8u * cache_code_link_blocks=NULL;
 
@@ -554,7 +561,7 @@ static void cache_closeblock(void) {
 
 // place an 8bit value into the cache
 static INLINE void cache_addb(Bit8u val,const Bit8u *pos) {
-	*(Bit8u*)pos = val;
+	*(Bit8u*)CACHE_RW(pos) = val;
 }
 static INLINE void cache_addb(Bit8u val) {
 	const Bit8u *pos=cache.pos+1;
@@ -564,7 +571,7 @@ static INLINE void cache_addb(Bit8u val) {
 
 // place a 16bit value into the cache
 static INLINE void cache_addw(Bit16u val,const Bit8u *pos) {
-	*(Bit16u*)pos=val;
+	*(Bit16u*)CACHE_RW(pos)=val;
 }
 static INLINE void cache_addw(Bit16u val) {
 	const Bit8u *pos=cache.pos+2;
@@ -574,7 +581,7 @@ static INLINE void cache_addw(Bit16u val) {
 
 // place a 32bit value into the cache
 static INLINE void cache_addd(Bit32u val,const Bit8u *pos) {
-	*(Bit32u*)pos=val;
+	*(Bit32u*)CACHE_RW(pos)=val;
 }
 static INLINE void cache_addd(Bit32u val) {
 	const Bit8u *pos=cache.pos+4;
@@ -584,7 +591,7 @@ static INLINE void cache_addd(Bit32u val) {
 
 // place a 64bit value into the cache
 static INLINE void cache_addq(Bit64u val,const Bit8u *pos) {
-	*(Bit64u*)pos=val;
+	*(Bit64u*)CACHE_RW(pos)=val;
 }
 static INLINE void cache_addq(Bit64u val) {
 	const Bit8u *pos=cache.pos+8;
@@ -599,7 +606,19 @@ static void dyn_run_code(void);
 
 /* Define temporary pagesize so the MPROTECT case and the regular case share as much code as possible */
 #if (C_HAVE_MPROTECT)
-#define PAGESIZE_TEMP PAGESIZE
+/* The host's page size, not 4096: on a kernel with 16K pages (Raspberry Pi 5,
+   Apple Silicon) the code cache aligned to 4K could not be made executable,
+   and the recompiler crashed at its first block (realnc/dosbox-core#57) */
+#include <unistd.h>
+static Bitu dyn_host_pagesize(void) {
+	static Bitu size = 0;
+	if (!size) {
+		const long host = sysconf(_SC_PAGESIZE);
+		size = (host > (long)PAGESIZE && !(host & (host - 1))) ? (Bitu)host : (Bitu)PAGESIZE;
+	}
+	return size;
+}
+#define PAGESIZE_TEMP dyn_host_pagesize()
 #else 
 #define PAGESIZE_TEMP 4096
 #endif
@@ -632,6 +651,8 @@ static void cache_init(bool enable) {
 				MEM_COMMIT,PAGE_EXECUTE_READWRITE);
 			if (!cache_code_start_ptr)
 				cache_code_start_ptr=(Bit8u*)malloc(CACHE_TOTAL+CACHE_MAXSIZE+PAGESIZE_TEMP-1+PAGESIZE_TEMP);
+#elif defined (__SWITCH2__)
+			cache_code_start_ptr=switch2_jit_create(CACHE_TOTAL+CACHE_MAXSIZE+PAGESIZE_TEMP-1+PAGESIZE_TEMP);
 #else
 			cache_code_start_ptr=(Bit8u*)malloc(CACHE_TOTAL+CACHE_MAXSIZE+PAGESIZE_TEMP-1+PAGESIZE_TEMP);
 #endif
@@ -669,6 +690,10 @@ static void cache_init(bool enable) {
 		core_dynrec.runcode=(BlockReturn (*)(const Bit8u*))cache.pos;
 //		link_blocks[1].cache.start=cache.pos;
 		dyn_run_code();
+#endif
+#ifdef __SWITCH2__
+		// the link blocks and runcode, written above
+		cache_publish(cache_code_link_blocks,PAGESIZE_TEMP);
 #endif
 
 		cache.free_pages=0;

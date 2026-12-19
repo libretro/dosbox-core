@@ -4,7 +4,10 @@
 
 namespace retro {
 class CoreOptions;
-extern CoreOptions core_options;
+extern CoreOptions& core_options;
+
+// Builds core_options where it isn't built at load time (Switch 2)
+void init_core_options();
 } // namespace retro
 
 class Value;
@@ -62,6 +65,8 @@ inline constexpr const char* CORE_OPT_CPU_CYCLES_DOWN = "cycledown";
 inline constexpr const char* CORE_OPTCAT_SCALING = "scaling";
 inline constexpr const char* CORE_OPT_ASPECT_CORRECTION = "aspect";
 inline constexpr const char* CORE_OPT_SCALER = "scaler";
+inline constexpr const char* CORE_OPT_LINE_DOUBLING = "line_doubling";
+inline constexpr const char* CORE_OPT_FIXED_4_3 = "fixed_4_3";
 
 inline constexpr const char* CORE_OPTCAT_INPUT = "input";
 inline constexpr const char* CORE_OPT_JOYSTICK_FORCE_2AXIS = "joystick_force_2axis";

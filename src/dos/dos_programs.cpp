@@ -314,7 +314,7 @@ public:
 #ifdef __LIBRETRO__
 			// See if it exists in the content's directory first.
 			if (auto relative_to_game = from_u8string((load_game_directory / temp_line).make_preferred().u8string());
-				std::filesystem::path(temp_line).is_relative() && !stat(relative_to_game.c_str(), &test))
+				std::filesystem::path(temp_line).is_relative() && !host_stat(relative_to_game.c_str(), &test))
 			{
 				temp_line = std::move(relative_to_game);
 				failed = false;
@@ -323,7 +323,7 @@ public:
 #if defined (WIN32) || defined(OS2)
 			/* Removing trailing backslash if not root dir so stat will succeed */
 			if(temp_line.size() > 3 && temp_line[temp_line.size()-1]=='\\') temp_line.erase(temp_line.size()-1,1);
-			if (stat(temp_line.c_str(),&test)) {
+			if (host_stat(temp_line.c_str(),&test)) {
 #endif
 #if defined(WIN32)
 // Nothing to do here.
@@ -347,11 +347,11 @@ public:
 			}
 			if (failed) {
 #else
-			if (stat(temp_line.c_str(),&test)) {
+			if (host_stat(temp_line.c_str(),&test)) {
 				failed = true;
 				Cross::ResolveHomedir(temp_line);
 				//Try again after resolving ~
-				if(!stat(temp_line.c_str(),&test)) failed = false;
+				if(!host_stat(temp_line.c_str(),&test)) failed = false;
 			}
 			if(failed) {
 #endif
@@ -731,6 +731,18 @@ public:
 					}
 					i++;
 					continue;
+				}
+
+				/* A drive letter on its own ("C" or "C:") boots the image
+				 * mounted there, as -l does (realnc/dosbox-core#64) */
+				if (temp_line.size() == 1 || (temp_line.size() == 2 && temp_line[1] == ':')) {
+					const char letter = toupper(temp_line[0]);
+					if ((letter == 'A' || letter == 'C' || letter == 'D') &&
+						imageDiskList[letter - 'A'] != NULL) {
+						drive = letter;
+						i++;
+						continue;
+					}
 				}
 
 				if (imageDiskList[0] != NULL || imageDiskList[1] != NULL) {
@@ -1354,18 +1366,22 @@ public:
 #endif
 			// See if it exists in the content's directory first.
 			if (auto relative_to_game = from_u8string((load_game_directory / temp_line).make_preferred().u8string());
-				std::filesystem::path(temp_line).is_relative() && !stat(relative_to_game.c_str(), &test))
+				std::filesystem::path(temp_line).is_relative() && !host_stat(relative_to_game.c_str(), &test))
 			{
 				temp_line = std::move(relative_to_game);
 			}
 			else
 #endif
-			if (stat(temp_line.c_str(),&test)) {
+			if (host_stat(temp_line.c_str(),&test)) {
 				//See if it works if the ~ are written out
 				std::string homedir(temp_line);
 				Cross::ResolveHomedir(homedir);
-				if(!stat(homedir.c_str(),&test)) {
+				if(!host_stat(homedir.c_str(),&test)) {
 					temp_line = homedir;
+				} else if (Cross::ResolveCase(homedir)) {
+					// The image's name in another case (realnc/dosbox-core#60)
+					temp_line = homedir;
+					stat(temp_line.c_str(),&test);
 				} else {
 					// convert dosbox filename to system filename
 					char fullname[CROSS_LEN];
@@ -1386,7 +1402,7 @@ public:
 					ldp->GetSystemFilename(tmp, fullname);
 					temp_line = tmp;
 
-					if (stat(temp_line.c_str(),&test)) {
+					if (host_stat(temp_line.c_str(),&test)) {
 						WriteOut(MSG_Get("PROGRAM_IMGMOUNT_FILE_NOT_FOUND"));
 						return;
 					}
@@ -1412,8 +1428,8 @@ public:
 					WriteOut(MSG_Get("PROGRAM_IMGMOUNT_INVALID_IMAGE"));
 					return;
 				}
-				fseek(diskfile, 0L, SEEK_END);
-				Bit32u fcsize = (Bit32u)(ftell(diskfile) / 512L);
+				disk_fseek64(diskfile, 0, SEEK_END);
+				Bit32u fcsize = (Bit32u)(disk_ftell64(diskfile) / 512);
 				Bit8u buf[512];
 				fseek(diskfile, 0L, SEEK_SET);
 				if (fread(buf,sizeof(Bit8u),512,diskfile)<512) {
@@ -1426,12 +1442,42 @@ public:
 					WriteOut(MSG_Get("PROGRAM_IMGMOUNT_INVALID_GEOMETRY"));
 					return;
 				}
-				Bitu sectors=(Bitu)(fcsize/(16*63));
-				if (sectors*16*63!=fcsize) {
+				/* The geometry the disk was partitioned with, from the first
+				 * partition in the MBR: the heads and sectors per track for
+				 * which its start and end CHS give its start and end LBA. A
+				 * disk made with 255 heads (the most a FAT16 disk can use,
+				 * 8 GB, or a FAT32 one) is found that way; 16 heads and 63
+				 * sectors, as before, when the MBR gives none that fits. */
+				Bitu heads = 16, spt = 63;
+				for (int p = 0; p < 4; p++) {
+					const Bit8u *e = buf + 0x1be + p * 16;
+					if (e[4] == 0) continue;
+					const Bit32u lba0 = e[8] | (e[9] << 8) | (e[10] << 16) | ((Bit32u)e[11] << 24);
+					const Bit32u len = e[12] | (e[13] << 8) | (e[14] << 16) | ((Bit32u)e[15] << 24);
+					const Bit32u lba1 = lba0 + len - 1;
+					const Bitu c0 = ((e[2] & 0xc0) << 2) | e[3], h0 = e[1], s0 = e[2] & 0x3f;
+					const Bitu c1 = ((e[6] & 0xc0) << 2) | e[7], h1 = e[5], s1 = e[6] & 0x3f;
+					bool found = false;
+					for (Bitu s = 63; s >= 1 && !found && len; s--) {
+						for (Bitu h = 255; h >= 1; h--) {
+							/* a CHS past cylinder 1023 is clamped there: it says nothing */
+							if (c0 < 1023 && (c0 * h + h0) * s + s0 - 1 != lba0) continue;
+							if (c1 < 1023 && (c1 * h + h1) * s + s1 - 1 != lba1) continue;
+							if (c0 >= 1023 && c1 >= 1023) continue;
+							if (h0 >= h || h1 >= h || s0 > s || s1 > s || s0 == 0 || s1 == 0) continue;
+							if (fcsize % (h * s) != 0 || fcsize / (h * s) > 65535) continue;
+							heads = h; spt = s; found = true;
+							break;
+						}
+					}
+					break;
+				}
+				Bitu sectors=(Bitu)(fcsize/(heads*spt));
+				if (sectors*heads*spt!=fcsize || sectors > 65535) {
 					WriteOut(MSG_Get("PROGRAM_IMGMOUNT_INVALID_GEOMETRY"));
 					return;
 				}
-				sizes[0]=512;	sizes[1]=63;	sizes[2]=16;	sizes[3]=sectors;
+				sizes[0]=512;	sizes[1]=(Bit16u)spt;	sizes[2]=(Bit16u)heads;	sizes[3]=(Bit16u)sectors;
 
 				LOG_MSG("autosized image file: %d:%d:%d:%d",sizes[0],sizes[1],sizes[2],sizes[3]);
 			}
@@ -1559,8 +1605,8 @@ public:
 				WriteOut(MSG_Get("PROGRAM_IMGMOUNT_INVALID_IMAGE"));
 				return;
 			}
-			fseek(newDisk,0L, SEEK_END);
-			Bit32u imagesize = (ftell(newDisk) / 1024);
+			disk_fseek64(newDisk, 0, SEEK_END);
+			Bit32u imagesize = (Bit32u)(disk_ftell64(newDisk) / 1024);
 			const bool hdd = (imagesize > 2880);
 			//Seems to make sense to require a valid geometry..
 			if (hdd && sizes[0] == 0 && sizes[1] == 0 && sizes[2] == 0 && sizes[3] == 0) {

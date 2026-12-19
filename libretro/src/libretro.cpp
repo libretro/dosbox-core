@@ -6,6 +6,8 @@
 #include "deps/char8_t-remediation/char8_t-remediation.h"
 #include "disk_control.h"
 #include "dos/drives.h"
+#include "cross.h"
+#include <stdexcept>
 #include "dosbox.h"
 #include "emu_thread.h"
 #include "fake_timing.h"
@@ -173,7 +175,21 @@ static void mount_overlay_filesystem(const char drive, std::filesystem::path pat
 
     retro::logDebug("Creating save directory {}.", path_str);
     try {
-        std::filesystem::create_directories(path);
+        if (host_is_vfs_path(path_str.c_str())) {
+            // std::filesystem cannot see a frontend-only path - it would create a local directory
+            // named after the scheme - so make each level through the VFS instead.
+            const auto after_scheme = path_str.find("://") + 3;
+            for (auto sep = path_str.find('/', after_scheme); sep != std::string::npos;
+                 sep = path_str.find('/', sep + 1)) {
+                host_mkdir(path_str.substr(0, sep).c_str());
+            }
+            struct stat st;
+            if (host_stat(path_str.c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) {
+                throw std::runtime_error("cannot create it through the frontend VFS");
+            }
+        } else {
+            std::filesystem::create_directories(path);
+        }
     }
     catch (const std::exception& e) {
         retro::showOsdError(
@@ -307,8 +323,16 @@ static void update_gfx_mode(const bool change_fps)
 {
     retro_system_av_info new_av_info;
     bool cb_error = false;
+    static float reported_aspect_ratio = 0;
 
     retro_get_system_av_info(&new_av_info);
+
+    // A fixed 4:3 frame: the frontend shows each frame it gets at the same
+    // aspect ratio, whatever its size, and needs telling nothing
+    if (!change_fps && gfx::fixed_4_3 && gfx::aspect_ratio == reported_aspect_ratio) {
+        update_mouse_speed_fix(gfx::src_height ? gfx::src_height : gfx::height);
+        return;
+    }
 
     if (change_fps) {
         cb_error = !environ_cb(RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO, &new_av_info);
@@ -323,12 +347,13 @@ static void update_gfx_mode(const bool change_fps)
     }
 
     if (!cb_error) {
+        reported_aspect_ratio = gfx::aspect_ratio;
         retro::logInfo(
             "Resolution changed to {}x{} @ {:.9}Hz AR: {:.5}.", gfx::width, gfx::height,
             run_synced ? render.src.fps : internal_sync_fps, gfx::aspect_ratio);
     }
 
-    update_mouse_speed_fix(new_av_info.geometry.base_height);
+    update_mouse_speed_fix(gfx::src_height ? gfx::src_height : gfx::height);
 }
 
 static RETRO_CALLCONV auto update_core_option_visibility() -> bool
@@ -813,6 +838,14 @@ static void check_variables()
         update_dosbox_variable(
             false, "render", "aspect", core_options[CORE_OPT_ASPECT_CORRECTION].toString());
         update_dosbox_variable(false, "render", "scaler", core_options[CORE_OPT_SCALER].toString());
+        if (const bool fixed_4_3 = core_options[CORE_OPT_FIXED_4_3].toBool();
+            fixed_4_3 != gfx::fixed_4_3)
+        {
+            gfx::fixed_4_3 = fixed_4_3;
+            gfx::layout_requested = true;
+        }
+        update_dosbox_variable(
+            false, "render", "linedoubling", core_options[CORE_OPT_LINE_DOUBLING].toString());
         update_dosbox_variable(
             false, "joystick", "timed", core_options[CORE_OPT_JOYSTICK_TIMED].toString());
 
@@ -888,6 +921,7 @@ static void check_variables()
 
 static void start_dosbox(const std::string cmd_line)
 {
+    markEmuThread();
     const char* const argv[2] = {"dosbox", cmd_line.c_str()};
     CommandLine com_line(cmd_line.empty() ? 1 : 2, argv);
     Config myconf(&com_line);
@@ -946,17 +980,32 @@ auto retro_api_version() -> unsigned
     return RETRO_API_VERSION;
 }
 
+/* cross.cpp: the frontend VFS that host paths with a scheme go through */
+extern struct retro_vfs_interface* host_vfs;
+extern unsigned host_vfs_version;
+
 void retro_set_environment(const retro_environment_t cb)
 {
+    retro::init_core_options();
     /* Take the frontend's VFS when it offers one: CD images are opened through
-       it (see BinaryFile), so content only the frontend can open - Android SAF
-       content:// URIs - becomes loadable. */
+       it (see BinaryFile), and from version 3 on - which adds stat, mkdir and
+       directory listing - so are the files and directories of mounted drives
+       (see host_is_vfs_path in cross.cpp), so content only the frontend can
+       open, like Android SAF paths, becomes loadable. */
     {
         retro_vfs_interface_info vfs_iface_info;
-        vfs_iface_info.required_interface_version = 1;
+        vfs_iface_info.required_interface_version = 3;
         vfs_iface_info.iface = nullptr;
-        if (cb(RETRO_ENVIRONMENT_GET_VFS_INTERFACE, &vfs_iface_info)) {
+        if (cb(RETRO_ENVIRONMENT_GET_VFS_INTERFACE, &vfs_iface_info) && vfs_iface_info.iface) {
+            host_vfs = vfs_iface_info.iface;
+            host_vfs_version = vfs_iface_info.required_interface_version;
             filestream_vfs_init(&vfs_iface_info);
+        } else {
+            vfs_iface_info.required_interface_version = 1;
+            vfs_iface_info.iface = nullptr;
+            if (cb(RETRO_ENVIRONMENT_GET_VFS_INTERFACE, &vfs_iface_info)) {
+                filestream_vfs_init(&vfs_iface_info);
+            }
         }
     }
 
@@ -1182,8 +1231,13 @@ auto retro_load_game(const retro_game_info* const game) -> bool
 
     if (game && game->path) {
         try {
+#if defined(__SWITCH2__)
+            // Switch 2: the frontend's paths are absolute already
+            load_path = std::filesystem::path(game->path).make_preferred();
+#else
             load_path =
                 std::filesystem::canonical(std::filesystem::path(game->path)).make_preferred();
+#endif
             game_path = load_path;
         }
         catch (const std::filesystem::filesystem_error& e) {
@@ -1287,6 +1341,10 @@ void retro_run()
     while (switchThread() == ThreadSwitchReason::VideoModeChange) {
         update_gfx_mode(run_synced && render.src.fps != current_gfx_fps);
         current_gfx_fps = render.src.fps;
+    }
+    if (gfx::layout_changed) {
+        gfx::layout_changed = false;
+        update_gfx_mode(false);
     }
 
     /* Virtual keyboard */

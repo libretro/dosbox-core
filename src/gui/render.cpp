@@ -316,6 +316,13 @@ static void RENDER_Reset( void ) {
 		gfx_scaleh = 1;
 	}
 
+	/* A mode doubled in height only (CGA and Tandy 640x200, their 80-column
+	 * text) as its single lines, at the same shape (realnc/dosbox-core#52) */
+	if (dblh && !dblw && !render.lineDoubling) {
+		dblh = false;
+		gfx_scaleh *= 2;
+	}
+
 	/* Don't do software scaler sizes larger than 4k */
 	Bitu maxsize_current_input = SCALER_MAXLINE_WIDTH/width;
 	if (render.scale.size > maxsize_current_input) render.scale.size = maxsize_current_input;
@@ -681,6 +688,7 @@ void RENDER_Init(Section * sec) {
 	//For restarting the renderer.
 	static bool running = false;
 	bool aspect = render.aspect;
+	bool lineDoubling = render.lineDoubling;
 	Bitu scalersize = render.scale.size;
 	bool scalerforced = render.scale.forced;
 	scalerOperation_t scaleOp = render.scale.op;
@@ -688,6 +696,7 @@ void RENDER_Init(Section * sec) {
 	render.pal.first=256;
 	render.pal.last=0;
 	render.aspect=section->Get_bool("aspect");
+	render.lineDoubling=section->Get_bool("linedoubling");
 	render.frameskip.max=section->Get_int("frameskip");
 	render.frameskip.count=0;
 	std::string cline;
@@ -747,7 +756,7 @@ void RENDER_Init(Section * sec) {
 
 	//If something changed that needs a ReInit
 	// Only ReInit when there is a src.bpp (fixes crashes on startup and directly changing the scaler without a screen specified yet)
-	if(running && render.src.bpp && ((render.aspect != aspect) || (render.scale.op != scaleOp) || 
+	if(running && render.src.bpp && ((render.aspect != aspect) || (render.lineDoubling != lineDoubling) || (render.scale.op != scaleOp) || 
 				  (render.scale.size != scalersize) || (render.scale.forced != scalerforced) ||
 #if C_OPENGL
 				  (render.shader_src != shader_src) ||

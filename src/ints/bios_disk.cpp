@@ -162,11 +162,11 @@ Bit8u imageDisk::Read_Sector(Bit32u head,Bit32u cylinder,Bit32u sector,void * da
 }
 
 Bit8u imageDisk::Read_AbsoluteSector(Bit32u sectnum, void * data) {
-	Bit32u bytenum;
+	Bit64u bytenum;
 
-	bytenum = sectnum * sector_size;
+	bytenum = (Bit64u)sectnum * sector_size;
 
-	if (last_action==WRITE || bytenum!=current_fpos) fseek(diskimg,bytenum,SEEK_SET);
+	if (last_action==WRITE || bytenum!=current_fpos) disk_fseek64(diskimg,(Bit64s)bytenum,SEEK_SET);
 	size_t ret=fread(data, 1, sector_size, diskimg);
 	current_fpos=bytenum+ret;
 	last_action=READ;
@@ -184,13 +184,11 @@ Bit8u imageDisk::Write_Sector(Bit32u head,Bit32u cylinder,Bit32u sector,void * d
 
 
 Bit8u imageDisk::Write_AbsoluteSector(Bit32u sectnum, void *data) {
-	Bit32u bytenum;
+	Bit64u bytenum;
 
-	bytenum = sectnum * sector_size;
+	bytenum = (Bit64u)sectnum * sector_size;
 
-	//LOG_MSG("Writing sectors to %ld at bytenum %d", sectnum, bytenum);
-
-	if (last_action==READ || bytenum!=current_fpos) fseek(diskimg,bytenum,SEEK_SET);
+	if (last_action==READ || bytenum!=current_fpos) disk_fseek64(diskimg,(Bit64s)bytenum,SEEK_SET);
 	size_t ret=fwrite(data, 1, sector_size, diskimg);
 	current_fpos=bytenum+ret;
 	last_action=WRITE;
@@ -521,7 +519,7 @@ static Bitu INT13_DiskHandler(void) {
 			}
 			Bit32u tmpheads, tmpcyl, tmpsect, tmpsize;
 			imageDiskList[drivenum]->Get_Geometry(&tmpheads, &tmpcyl, &tmpsect, &tmpsize);
-			Bit64u largesize = tmpheads*tmpcyl*tmpsect*tmpsize;
+			Bit64u largesize = (Bit64u)tmpheads*tmpcyl*tmpsect*tmpsize;
 			largesize/=512;
 			Bit32u ts = static_cast<Bit32u>(largesize);
 			reg_ah = (drivenum <2)?1:3; //With 2 for floppy MSDOS starts calling int 13 ah 16

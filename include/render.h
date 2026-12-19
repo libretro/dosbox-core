@@ -89,6 +89,7 @@ typedef struct {
 	bool updating;
 	bool active;
 	bool aspect;
+	bool lineDoubling;
 	bool fullFrame;
 	bool forceUpdate;
 } Render_t;

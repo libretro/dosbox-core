@@ -65,6 +65,7 @@ inline constexpr const char* CORE_OPT_CPU_CYCLES_DOWN = "cycledown";
 inline constexpr const char* CORE_OPTCAT_SCALING = "scaling";
 inline constexpr const char* CORE_OPT_ASPECT_CORRECTION = "aspect";
 inline constexpr const char* CORE_OPT_SCALER = "scaler";
+inline constexpr const char* CORE_OPT_LINE_DOUBLING = "line_doubling";
 
 inline constexpr const char* CORE_OPTCAT_INPUT = "input";
 inline constexpr const char* CORE_OPT_JOYSTICK_FORCE_2AXIS = "joystick_force_2axis";

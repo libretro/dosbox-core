@@ -1378,6 +1378,10 @@ public:
 				Cross::ResolveHomedir(homedir);
 				if(!host_stat(homedir.c_str(),&test)) {
 					temp_line = homedir;
+				} else if (Cross::ResolveCase(homedir)) {
+					// The image's name in another case (realnc/dosbox-core#60)
+					temp_line = homedir;
+					stat(temp_line.c_str(),&test);
 				} else {
 					// convert dosbox filename to system filename
 					char fullname[CROSS_LEN];

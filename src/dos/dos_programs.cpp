@@ -733,6 +733,18 @@ public:
 					continue;
 				}
 
+				/* A drive letter on its own ("C" or "C:") boots the image
+				 * mounted there, as -l does (realnc/dosbox-core#64) */
+				if (temp_line.size() == 1 || (temp_line.size() == 2 && temp_line[1] == ':')) {
+					const char letter = toupper(temp_line[0]);
+					if ((letter == 'A' || letter == 'C' || letter == 'D') &&
+						imageDiskList[letter - 'A'] != NULL) {
+						drive = letter;
+						i++;
+						continue;
+					}
+				}
+
 				if (imageDiskList[0] != NULL || imageDiskList[1] != NULL) {
 					WriteOut(MSG_Get("PROGRAM_BOOT_IMAGE_MOUNTED"));
 					return;
